@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Deadpool BG + Orb + Bar</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; font-family: sans-serif; }
+
+    /* 1. BG */
+    body {
+      height: 100dvh;
+      width: 100vw;
+      overflow: hidden;
+      background: #050000;
+      color: #fff;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 16px;
+      position: relative;
+    }
+    .bg-glow {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background: radial-gradient(circle at center, rgba(220, 20, 60, 0.25) 0%, rgba(100, 0, 0, 0.1) 42%, #000 82%);
+      z-index: 0;
+    }
+
+    /* Layering rule: UI sab BG ke upar */
+    .top-area, #log, form { position: relative; z-index: 1; }
+
+    /* 2. ORB */
+    .top-area {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      padding-top: 8px;
+    }
+    .orb {
+      width: 120px;
+      height: 120px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 32% 28%, rgba(255, 190, 195, 0.85), rgba(210, 10, 30, 0.85) 55%, #190003 100%);
+      box-shadow: 0 0 32px rgba(255, 26, 45, 0.5), inset 0 0 24px rgba(0, 0, 0, 0.85);
+      animation: breathe 4s ease-in-out infinite;
+      transition: transform 0.2s, box-shadow 0.2s;
+    }
+    .orb.talking {
+      transform: scale(1.14);
+      box-shadow: 0 0 55px rgba(255, 26, 45, 0.95);
+    }
+    @keyframes breathe {
+      0%, 100% { transform: scale(0.96); }
+      50% { transform: scale(1.06); }
+    }
+    #status { font-size: 12px; color: #ff9aa2; }
+
+    /* Chat log */
+    #log {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin: 12px 0;
+    }
+    .msg { max-width: 84%; padding: 10px 14px; border-radius: 14px; font-size: 14px; }
+    .user { align-self: flex-end; background: #3b0008; border: 1px solid #ff1a2d; }
+    .bot { align-self: flex-start; background: rgba(255,255,255,0.08); color: #ffd6da; }
+
+    /* 3. SEARCH BAR + MIC + SEND */
+    form {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      background: #120003;
+      border: 1px solid rgba(255, 26, 45, 0.5);
+      border-radius: 999px;
+      padding: 6px 8px 6px 14px;
+    }
+    input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: #fff;
+      font-size: 15px;
+    }
+    .icon-btn {
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 26, 45, 0.5);
+      background: #240006;
+      color: #fff;
+      font-size: 15px;
+      cursor: pointer;
+    }
+    .icon-btn.listening { background: #ff1a2d; }
+    #sendBtn { background: #ff1a2d; border: none; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <div class="bg-glow"></div>
+
+  <div class="top-area">
+    <div class="orb" id="orb"></div>
+    <div id="status">Ready</div>
+  </div>
+
+  <div id="log"></div>
+
+  <form id="f">
+    <input id="inp" type="text" placeholder="Naam ya kuch bhi likh..." autocomplete="off" />
+    <button type="button" class="icon-btn" id="micBtn">🎤</button>
+    <button type="submit" class="icon-btn" id="sendBtn">➤</button>
+  </form>
+
+  <script>
+    const GEMINI_API_KEY = ""
+
+    const orb = document.getElementById("orb");
+    const statusEl = document.getElementById("status");
+    const log = document.getElementById("log");
+    const inp = document.getElementById("inp");
+    const micBtn = document.getElementById("micBtn");
+    const f = document.getElementById("f");
+
+    const lines = [
+      "Oh bhai, aa gaye? Screen itni kaali-laal hai ki laga villain ke adda mein ghus gaya.",
+      "Naam sunte hi speakers ne resign kar diya.",
+      "Aaj kis ki izzat ka funeral nikaalna hai?"
+    ];
+
+    function addMsg(text, who) {
+      const d = document.createElement("div");
+      d.className = "msg " + who;
+      d.textContent = text;
+      log.appendChild(d);
+      log.scrollTop = log.scrollHeight;
+    }
+
+    function speak(text) {
+      if (!("speechSynthesis" in window)) return;
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = "hi-IN";
+      u.pitch = 0.85;
+      u.rate = 1.08;
+      u.onstart = () => { orb.classList.add("talking"); statusEl.textContent = "Bol raha hoon..."; };
+      u.onend = u.onerror = () => { orb.classList.remove("talking"); statusEl.textContent = "Ready"; };
+      window.speechSynthesis.speak(u);
+    }
+
+    // Gemini API call (fallback agar key empty ho ya error aaye)
+    async function getGeminiReply(userText) {
+      if (!GEMINI_API_KEY || !GEMINI_API_KEY.trim()) {
+        return lines[Math.floor(Math.random() * lines.length)];
+      }
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(GEMINI_API_KEY.trim())}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{
+                parts: [{
+                  text: `Reply in short, funny, savage Deadpool Hinglish roast style (1-2 lines max). User said: ${userText}`
+                }]
+              }]
+            })
+          }
+        );
+        const data = await res.json();
+        if (data.error) return `⚠️ Gemini Error: ${data.error.message}`;
+        const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        return reply ? reply.trim() : lines[Math.floor(Math.random() * lines.length)];
+      } catch (err) {
+        return `⚠️ Network Error: ${err.message}`;
+      }
+    }
+
+    async function handleUserText(text) {
+      addMsg(text, "user");
+      statusEl.textContent = "Soch raha hoon...";
+      const reply = await getGeminiReply(text);
+      addMsg(reply, "bot");
+      speak(reply);
+    }
+
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const t = inp.value.trim();
+      if (!t) return;
+      inp.value = "";
+      await handleUserText(t);
+    });
+
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SR && micBtn) {
+      const rec = new SR();
+      rec.lang = "hi-IN";
+      micBtn.onclick = () => {
+        rec.start();
+        micBtn.classList.add("listening");
+        statusEl.textContent = "Sun raha hoon...";
+      };
+      rec.onresult = (e) => {
+        micBtn.classList.remove("listening");
+        handleUserText(e.results[0][0].transcript);
+      };
+      rec.onerror = rec.onend = () => {
+        micBtn.classList.remove("listening");
+        statusEl.textContent = "Ready";
+      };
+    }
+
+    const first = lines[0];
+    addMsg(first, "bot");
+    speak(first);
+  </script>
+</body>
+</html>
